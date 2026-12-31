@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presentations · GestureFlow</title><link rel="stylesheet" href="css/style.css"></head>
+<body>
+<!-- Core feature 1: Presentations (add / view / edit / delete + search + filters) -->
+<div id="content" class="hidden">
+  <div class="card">
+    <div class="toolbar">
+      <div class="search"><input id="q" placeholder="Search by title or description…"></div>
+      <select id="fType"><option value="">All types</option><option>PPTX</option><option>PDF</option></select>
+      <select id="fCat"><option value="">All categories</option><option>Lecture</option><option>Lab</option><option>Seminar</option><option>Project</option><option>Other</option></select>
+      <select id="fStatus"><option value="">All statuses</option><option>Draft</option><option>Ready</option><option>Archived</option></select>
+      <button class="btn ghost sm" id="clear">Clear</button>
+    </div>
+    <div class="count" id="count"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Title</th><th>Type</th><th>Category</th><th>Slides</th><th>Status</th><th>Sessions</th><th class="adm">Owner</th><th>Updated</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+</div>
+<script src="js/app.js"></script>
+<script>
+(async () => {
+  const me = await initPage("presentations", { title: "Presentations", subtitle: "Add and manage your slide decks",
+    actions: `<button class="btn" id="add">＋ Add presentation</button>` });
+  const isAdmin = me.role === "admin";
+  if (!isAdmin) document.querySelectorAll(".adm").forEach(e => e.remove());
+  const COLS = isAdmin ? 9 : 8;
+  const tbody = document.getElementById("rows");
+  let list = [];
+
+  async function load() {
+    tbody.innerHTML = loadingRow(COLS);
+    try {
+      list = await api("/api/presentations" + qs({ q: q.value, file_type: fType.value, category: fCat.value, status: fStatus.value }));
+      document.getElementById("count").textContent = `${list.length} presentation${list.length === 1 ? "" : "s"}`;
+      tbody.innerHTML = list.length ? list.map(p => `<tr>
+        <td><div class="t">${esc(p.title)}</div><div class="d">${esc(p.description) || "—"}</div></td>
+        <td><span class="tag ${p.file_type === "PDF" ? "t-bad" : "t-pri"}">${p.file_type}</span></td>
+        <td>${esc(p.category)}</td><td>${p.slide_count}</td><td>${statusTag(p.status)}</td><td>${p.session_count}</td>
+        ${isAdmin ? `<td class="muted">${esc(p.owner)}</td>` : ""}
+        <td class="muted">${fmtDate(p.updated_at)}</td>
+        <td class="actions"><button class="icon-btn" title="Edit" data-edit="${p.id}">✎</button>
+          <button class="icon-btn del" title="Delete" data-del="${p.id}">🗑</button></td></tr>`).join("")
+        : emptyRow(COLS, q.value || fType.value || fCat.value || fStatus.value ? "No presentations match your search or filters." : "No presentations yet. Click “Add presentation” to create one.");
+    } catch (e) { tbody.innerHTML = emptyRow(COLS, e.message); toast(e.message, "error"); }
+  }
+
+  function form(p = {}) {
+    const ov = openModal(`<h2>${p.id ? "Edit presentation" : "Add presentation"}</h2>
+      <form id="pf" novalidate>
+        ${field("title", "Title *", `<input id="f-title" name="title" value="${esc(p.title || "")}" placeholder="e.g. OS Lab – Threads & Queues">`)}
+        ${field("description", "Description", `<textarea id="f-description" name="description" placeholder="Short summary (optional)">${esc(p.description || "")}</textarea>`)}
+        <div class="row2">
+          ${field("file_type", "File type *", `<select id="f-file_type" name="file_type">${options(["PPTX", "PDF"], p.file_type, "Select type")}</select>`)}
+          ${field("category", "Category *", `<select id="f-category" name="category">${options(["Lecture", "Lab", "Seminar", "Project", "Other"], p.category, "Select category")}</select>`)}
+        </div>
+        <div class="row2">
+          ${field("slide_count", "Number of slides *", `<input id="f-slide_count" name="slide_count" type="number" min="1" max="500" value="${p.slide_count || ""}">`)}
+          ${field("status", "Status *", `<select id="f-status" name="status">${options(["Draft", "Ready", "Archived"], p.status || "Draft")}</select>`)}
+        </div>
+        <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" id="save">${p.id ? "Save changes" : "Add presentation"}</button></div>
+      </form>`);
+    const f = ov.querySelector("#pf");
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = validateForm(f, {
+        title: { required: true, minLen: 3, maxLen: 100, label: "Title" },
+        description: { maxLen: 300, label: "Description" },
+        file_type: { required: true, label: "File type" },
+        category: { required: true, label: "Category" },
+        slide_count: { required: true, number: true, min: 1, max: 500, label: "Number of slides" },
+        status: { required: true, label: "Status" },
+      });
+      if (!v) return;
+      await withLoading(ov.querySelector("#save"), "Saving…", async () => {
+        try {
+          const r = await api("/api/presentations" + (p.id ? "/" + p.id : ""), { method: p.id ? "PUT" : "POST", body: v });
+          ov.remove(); toast(r.message); load();
+        } catch (err) { toast(err.message, "error"); }
+      });
+    };
+  }
+
+  document.getElementById("add").onclick = () => form();
+  tbody.onclick = async e => {
+    const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
+    if (ed) form(list.find(p => p.id == ed.dataset.edit));
+    if (del) {
+      const p = list.find(x => x.id == del.dataset.del);
+      if (!await confirmBox("Delete presentation?", `“${p.title}” and its ${p.session_count} session(s) will be permanently deleted.`)) return;
+      try { const r = await api("/api/presentations/" + p.id, { method: "DELETE" }); toast(r.message); load(); }
+      catch (err) { toast(err.message, "error"); }
+    }
+  };
+  q.oninput = debounce(load);
+  [fType, fCat, fStatus].forEach(s => s.onchange = load);
+  document.getElementById("clear").onclick = () => { q.value = fType.value = fCat.value = fStatus.value = ""; load(); };
+  load();
+})();
+</script>
+</body></html>
