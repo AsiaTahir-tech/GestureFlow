@@ -80,18 +80,18 @@ SRS/                 Software Requirements Specification
 
 Each core feature was built on its own branch and merged into `main` through a pull request:
 
-| Branch | Feature |
-|---|---|
-| `feature/presentations` | Core feature 1 — Presentations |
-| `feature/gesture-mappings` | Core feature 2 — Gesture Mappings |
-| `feature/sessions` | Core feature 3 — Sessions & History |
+| Branch | Feature | Pull request |
+|---|---|---|
+| `feature/presentations` | Core feature 1 — Presentations | #1 |
+| `feature/gesture-mappings` | Core feature 2 — Gesture Mappings | #2 |
+| `feature/sessions` | Core feature 3 — Sessions & History | #3 |
 
 ## Who did what
 
-| Member | Roll number | Work |
-|---|---|---|
-| Asia Tahir | F2024266110 | Database, authentication & roles, profile, dashboard, Presentations, Gesture Mappings, Sessions & History, README |
-| Zainab Liaqat | F2024266291 | — |
-| Hamna Rizwan | F2024266956 | — |
+| Member | Roll number | Core feature owner | Other work |
+|---|---|---|---|
+| Asia Tahir | F2024266110 | **Presentations** — add, view, edit, delete; search; filters by type, category, status | Project setup, database & sample data, login & roles, profile, dashboard, README |
+| Zainab Liaqat | F2024266291 | **Gesture Mappings** — add, view, edit, delete, on/off; search; filters by action, enabled | — |
+| Hamna Rizwan | F2024266956 | **Sessions & History** — add, view (gesture history), edit, delete; search; filters by status, presentation, date range | — |
 
-**Instructor:** Sir Husnain Aslam
+**Group:** 4 · **Section:** V4-A · **Instructor:** Sir Husnain Aslam
