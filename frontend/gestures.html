@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gesture Mappings · GestureFlow</title><link rel="stylesheet" href="css/style.css"></head>
+<body>
+<!-- Core feature 2: Gesture Mappings (add / view / edit / delete + search + filters) -->
+<div id="content" class="hidden">
+  <div class="card">
+    <div class="toolbar">
+      <div class="search"><input id="q" placeholder="Search by gesture or action…"></div>
+      <select id="fAction"><option value="">All actions</option></select>
+      <select id="fEnabled"><option value="">Enabled & disabled</option><option value="true">Enabled only</option><option value="false">Disabled only</option></select>
+      <button class="btn ghost sm" id="clear">Clear</button>
+    </div>
+    <div class="count" id="count"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Gesture</th><th>Action</th><th>Sensitivity</th><th>Enabled</th><th class="adm">Owner</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+</div>
+<script src="js/app.js"></script>
+<script>
+const ICONS = { "Open palm": "🖐️", "Swipe right": "👉", "Swipe left": "👈", "Thumbs up": "👍", "Closed fist": "✊", "Victory sign": "✌️", "Pointing up": "☝️", "OK sign": "👌" };
+(async () => {
+  const me = await initPage("gestures", { title: "Gesture Mappings", subtitle: "Choose which hand gesture triggers which presentation action",
+    actions: `<button class="btn" id="add">＋ Add mapping</button>` });
+  const isAdmin = me.role === "admin";
+  if (!isAdmin) document.querySelectorAll(".adm").forEach(e => e.remove());
+  const COLS = isAdmin ? 6 : 5;
+  const tbody = document.getElementById("rows");
+  let list = [], opts = { gestures: [], actions: [] };
+  try { opts = await api("/api/gestures/options"); fAction.innerHTML += options(opts.actions); } catch (e) { toast(e.message, "error"); }
+
+  async function load() {
+    tbody.innerHTML = loadingRow(COLS);
+    try {
+      list = await api("/api/gestures" + qs({ q: q.value, action: fAction.value, enabled: fEnabled.value }));
+      document.getElementById("count").textContent = `${list.length} mapping${list.length === 1 ? "" : "s"}`;
+      tbody.innerHTML = list.length ? list.map(g => `<tr>
+        <td><div style="display:flex;align-items:center;gap:12px"><span style="font-size:24px">${ICONS[g.gesture_name] || "✋"}</span><span class="t">${esc(g.gesture_name)}</span></div></td>
+        <td>${esc(g.action)}</td>
+        <td><div class="meter"><div class="track"><i style="width:${(g.sensitivity - 50) / 45 * 100}%"></i></div><b>${g.sensitivity}%</b></div></td>
+        <td><button class="toggle ${g.is_enabled ? "on" : ""}" title="Turn on/off" data-toggle="${g.id}"></button></td>
+        ${isAdmin ? `<td class="muted">${esc(g.owner)}</td>` : ""}
+        <td class="actions"><button class="icon-btn" title="Edit" data-edit="${g.id}">✎</button>
+          <button class="icon-btn del" title="Delete" data-del="${g.id}">🗑</button></td></tr>`).join("")
+        : emptyRow(COLS, q.value || fAction.value || fEnabled.value ? "No mappings match your search or filters." : "No gesture mappings yet.");
+    } catch (e) { tbody.innerHTML = emptyRow(COLS, e.message); toast(e.message, "error"); }
+  }
+  const body = g => ({ gesture_name: g.gesture_name, action: g.action, sensitivity: g.sensitivity, is_enabled: !!g.is_enabled });
+
+  function form(g = {}) {
+    const ov = openModal(`<h2>${g.id ? "Edit gesture mapping" : "Add gesture mapping"}</h2>
+      <form id="gf" novalidate>
+        ${field("gesture_name", "Gesture *", `<select id="f-gesture_name" name="gesture_name">${options(opts.gestures, g.gesture_name, "Select a gesture")}</select>`)}
+        ${field("action", "Action *", `<select id="f-action" name="action">${options(opts.actions, g.action, "Select an action")}</select>`)}
+        ${field("sensitivity", "Confidence threshold (50–95%) *", `<input id="f-sensitivity" name="sensitivity" type="number" min="50" max="95" value="${g.sensitivity || 75}">`)}
+        <div class="field"><label class="check"><input type="checkbox" name="is_enabled" ${g.id ? (g.is_enabled ? "checked" : "") : "checked"}> Enabled</label><div class="err"></div></div>
+        <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" id="save">${g.id ? "Save changes" : "Add mapping"}</button></div>
+      </form>`);
+    const f = ov.querySelector("#gf");
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = validateForm(f, {
+        gesture_name: { required: true, label: "Gesture" },
+        action: { required: true, label: "Action" },
+        sensitivity: { required: true, number: true, min: 50, max: 95, label: "Confidence threshold" },
+        is_enabled: {},
+      });
+      if (!v) return;
+      await withLoading(ov.querySelector("#save"), "Saving…", async () => {
+        try {
+          const r = await api("/api/gestures" + (g.id ? "/" + g.id : ""), { method: g.id ? "PUT" : "POST", body: v });
+          ov.remove(); toast(r.message); load();
+        } catch (err) { toast(err.message, "error"); }
+      });
+    };
+  }
+
+  document.getElementById("add").onclick = () => form();
+  tbody.onclick = async e => {
+    const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]"), tg = e.target.closest("[data-toggle]");
+    if (ed) form(list.find(g => g.id == ed.dataset.edit));
+    if (tg) {
+      const g = list.find(x => x.id == tg.dataset.toggle);
+      try {
+        await api("/api/gestures/" + g.id, { method: "PUT", body: { ...body(g), is_enabled: !g.is_enabled } });
+        toast(`${g.gesture_name} ${g.is_enabled ? "disabled" : "enabled"}.`); load();
+      } catch (err) { toast(err.message, "error"); }
+    }
+    if (del) {
+      const g = list.find(x => x.id == del.dataset.del);
+      if (!await confirmBox("Delete gesture mapping?", `“${g.gesture_name} → ${g.action}” will be removed.`)) return;
+      try { const r = await api("/api/gestures/" + g.id, { method: "DELETE" }); toast(r.message); load(); }
+      catch (err) { toast(err.message, "error"); }
+    }
+  };
+  q.oninput = debounce(load);
+  [fAction, fEnabled].forEach(s => s.onchange = load);
+  document.getElementById("clear").onclick = () => { q.value = fAction.value = fEnabled.value = ""; load(); };
+  load();
+})();
+</script>
+</body></html>
