@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Profile · GestureFlow</title><link rel="stylesheet" href="css/style.css"></head>
+<body>
+<div id="content" class="hidden">
+  <div class="grid" style="grid-template-columns:320px 1fr;align-items:start">
+    <div class="card" style="text-align:center;padding-top:30px" id="summary"></div>
+    <div class="grid">
+      <div class="card"><h3>Personal information</h3>
+        <form id="pf" novalidate>
+          <div class="row2">
+            <div class="field"><label for="full_name">Full name</label><input id="full_name" name="full_name"><div class="err"></div></div>
+            <div class="field"><label for="email">Email</label><input id="email" name="email" type="email"><div class="err"></div></div>
+          </div>
+          <button class="btn" id="saveP">Save changes</button>
+        </form>
+      </div>
+      <div class="card"><h3>Change password</h3>
+        <form id="wf" novalidate>
+          <div class="field"><label for="current_password">Current password</label><input id="current_password" name="current_password" type="password"><div class="err"></div></div>
+          <div class="row2">
+            <div class="field"><label for="new_password">New password</label><input id="new_password" name="new_password" type="password"><div class="err"></div></div>
+            <div class="field"><label for="confirm">Confirm new password</label><input id="confirm" name="confirm" type="password"><div class="err"></div></div>
+          </div>
+          <button class="btn" id="saveW">Update password</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="js/app.js"></script>
+<script>
+(async () => {
+  let me = await initPage("profile", { title: "My Profile", subtitle: "View and edit your account details" });
+  const render = () => {
+    document.getElementById("summary").innerHTML = `
+      <div class="av" style="width:96px;height:96px;font-size:32px;margin:0 auto">${initials(me.full_name)}</div>
+      <h2 style="margin-top:14px;font-size:21px">${esc(me.full_name)}</h2><p class="muted">${esc(me.email)}</p>
+      <div style="margin-top:10px">${statusTag(me.role)}</div>
+      <div style="text-align:left;margin-top:24px;display:grid;gap:12px;font-size:14px">
+        <div style="display:flex;justify-content:space-between"><span class="muted">Member since</span><span>${fmtDate(me.created_at)}</span></div>
+        <div style="display:flex;justify-content:space-between"><span class="muted">Presentations</span><span>${me.stats.presentations}</span></div>
+        <div style="display:flex;justify-content:space-between"><span class="muted">Sessions</span><span>${me.stats.sessions}</span></div>
+        <div style="display:flex;justify-content:space-between"><span class="muted">Gesture mappings</span><span>${me.stats.mappings}</span></div>
+      </div>
+      <button class="btn ghost" style="width:100%;justify-content:center;margin-top:24px" onclick="document.getElementById('logout').click()">⎋ Log out</button>`;
+  };
+  render();
+  const pf = document.getElementById("pf");
+  pf.full_name.value = me.full_name; pf.email.value = me.email;
+  pf.onsubmit = async e => {
+    e.preventDefault();
+    const v = validateForm(pf, { full_name: { required: true, minLen: 3, maxLen: 60, label: "Full name" }, email: { required: true, email: true, label: "Email" } });
+    if (!v) return;
+    await withLoading(document.getElementById("saveP"), "Saving…", async () => {
+      try {
+        const r = await api("/api/auth/me", { method: "PUT", body: v });
+        me = { ...me, ...r.user }; Auth.save(null, me); render();
+        document.querySelector(".side .me div div").textContent = me.full_name;
+        toast(r.message);
+      } catch (err) { toast(err.message, "error"); }
+    });
+  };
+  const wf = document.getElementById("wf");
+  wf.onsubmit = async e => {
+    e.preventDefault();
+    const v = validateForm(wf, {
+      current_password: { required: true, label: "Current password" },
+      new_password: { required: true, password: true, label: "New password" },
+      confirm: { required: true, label: "Confirm password", custom: (val, form) => val !== form.new_password.value ? "Passwords do not match." : "" },
+    });
+    if (!v) return;
+    await withLoading(document.getElementById("saveW"), "Updating…", async () => {
+      try {
+        const r = await api("/api/auth/me/password", { method: "PUT", body: { current_password: v.current_password, new_password: v.new_password } });
+        wf.reset(); toast(r.message);
+      } catch (err) { toast(err.message, "error"); }
+    });
+  };
+})();
+</script>
+</body></html>

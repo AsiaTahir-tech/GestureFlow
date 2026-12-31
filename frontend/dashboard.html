@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard · GestureFlow</title><link rel="stylesheet" href="css/style.css"></head>
+<body>
+<div id="content" class="hidden">
+  <div class="grid g4" id="stats"></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Completed sessions per month</h3><div id="months"></div></div>
+    <div class="card"><h3>Gestures recognised by type</h3><div id="gtypes"></div></div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h3>Recent sessions</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Presentation</th><th id="ownerTh">Duration</th><th>Status</th></tr></thead><tbody id="recent"></tbody></table></div></div>
+    <div class="card"><h3>Presentations by status</h3><div id="pstatus"></div></div>
+  </div>
+</div>
+<script src="js/app.js"></script>
+<script>
+(async () => {
+  const me = await initPage("dashboard", { title: `Hello, ${esc((Auth.user()?.full_name || "").split(" ")[0])} 👋`,
+    subtitle: "Live overview — every number below comes from the database",
+    actions: `<a class="btn" href="sessions.html">＋ New session</a>` });
+  document.getElementById("stats").innerHTML = `<div class="card">${"<p class='muted'>Loading numbers…</p>"}</div>`;
+  try {
+    const d = await api("/api/dashboard");
+    const s = d.stats, admin = d.role === "admin";
+    const cards = [
+      ["Presentations", s.presentations, `${s.ready_presentations} ready to present`, "🗂"],
+      ["Sessions completed", s.sessions_completed, `${s.sessions_planned} planned`, "▶"],
+      ["Gestures recognised", s.gestures_recognised.toLocaleString(), `${s.active_mappings} active mappings`, "✋"],
+      ["Recognition accuracy", (s.accuracy || 0) + "%", `${Math.round(s.minutes_presented / 6) / 10} h presented`, "🎯"],
+    ];
+    if (admin) cards.unshift(["Total users", s.users, `${s.admins} admins`, "👥"]);
+    document.getElementById("stats").innerHTML = cards.map(([l, v, sub, ic]) =>
+      `<div class="card stat"><span style="float:right;font-size:20px">${ic}</span><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${sub}</div></div>`).join("");
+
+    const max = Math.max(1, ...d.sessions_by_month.map(x => x.value));
+    const mname = m => new Date(m + "-01").toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
+    document.getElementById("months").innerHTML = d.sessions_by_month.length ?
+      `<div class="bars">${d.sessions_by_month.map(x => `<div class="b"><span>${x.value}</span><i style="height:${x.value / max * 85}%"></i></div>`).join("")}</div>
+       <div class="bar-labels">${d.sessions_by_month.map(x => `<div>${mname(x.label)}</div>`).join("")}</div>` :
+      `<div class="empty">No completed sessions yet.</div>`;
+
+    const gmax = Math.max(1, ...d.gestures_by_type.map(x => x.value));
+    document.getElementById("gtypes").innerHTML = d.gestures_by_type.length ? d.gestures_by_type.map(x =>
+      `<div class="hbar"><span class="n">${esc(x.label)}</span><div class="track"><i style="width:${x.value / gmax * 100}%"></i></div><b>${x.value}</b></div>`).join("") :
+      `<div class="empty">No gestures recorded yet.</div>`;
+
+    if (admin) document.getElementById("ownerTh").textContent = "Presenter";
+    document.getElementById("recent").innerHTML = d.recent_sessions.length ? d.recent_sessions.map(r =>
+      `<tr><td class="muted">${fmtDate(r.session_date)}</td><td><span class="t">${esc(r.title)}</span></td>
+       <td>${admin ? esc(r.owner) : r.duration_minutes + " min"}</td><td>${statusTag(r.status)}</td></tr>`).join("") : emptyRow(4, "No sessions yet.");
+
+    const total = d.presentations_by_status.reduce((a, x) => a + x.value, 0) || 1;
+    document.getElementById("pstatus").innerHTML = d.presentations_by_status.length ? d.presentations_by_status.map(x =>
+      `<div class="hbar"><span class="n">${statusTag(x.label)}</span><div class="track"><i style="width:${x.value / total * 100}%"></i></div><b>${x.value}</b></div>`).join("") :
+      `<div class="empty">No presentations yet. <a href="presentations.html">Add one</a></div>`;
+  } catch (e) {
+    document.getElementById("stats").innerHTML = `<div class="card"><div class="empty">⚠️ ${esc(e.message)}</div></div>`;
+    toast(e.message, "error");
+  }
+})();
+</script>
+</body></html>

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign up · GestureFlow</title><link rel="stylesheet" href="css/style.css"></head>
+<body>
+<div class="auth">
+  <div class="art">
+    <div class="logo" style="font-size:23px;margin:0"><div class="mark">✋</div>GestureFlow</div>
+    <h1>Create your<br><span>account</span></h1>
+    <p>✅ Manage your presentations<br>✅ Customise gesture-to-action mapping<br>✅ Track every presentation session</p>
+  </div>
+  <div class="form"><div class="box">
+    <h2>Sign up</h2>
+    <p class="muted" style="margin-bottom:22px">It takes less than a minute</p>
+    <form id="f" novalidate>
+      <div class="field"><label for="full_name">Full name</label><input id="full_name" name="full_name" placeholder="e.g. Asia Tahir"><div class="err"></div></div>
+      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" placeholder="you@example.com"><div class="err"></div></div>
+      <div class="row2">
+        <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" placeholder="Min 8, letters + numbers"><div class="err"></div></div>
+        <div class="field"><label for="confirm">Confirm password</label><input id="confirm" name="confirm" type="password"><div class="err"></div></div>
+      </div>
+      <button class="btn" id="go" style="width:100%;justify-content:center;height:46px;margin-top:6px">Create account</button>
+    </form>
+    <p class="muted" style="text-align:center;margin-top:16px">Already have an account? <a href="login.html"><b>Log in</b></a></p>
+  </div></div>
+</div>
+<script src="js/app.js"></script>
+<script>
+  if (Auth.token()) location.replace("dashboard.html");
+  const f = document.getElementById("f");
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const v = validateForm(f, {
+      full_name: { required: true, minLen: 3, maxLen: 60, label: "Full name" },
+      email: { required: true, email: true, label: "Email" },
+      password: { required: true, password: true, label: "Password" },
+      confirm: { required: true, label: "Confirm password", custom: (val, form) => val !== form.password.value ? "Passwords do not match." : "" },
+    });
+    if (!v) return;
+    await withLoading(document.getElementById("go"), "Creating account…", async () => {
+      try {
+        const r = await api("/api/auth/register", { method: "POST", body: { full_name: v.full_name, email: v.email, password: v.password } });
+        Auth.save(r.token, r.user);
+        sessionStorage.setItem("gf_flash", r.message);
+        location.href = "dashboard.html";
+      } catch (err) { toast(err.message, "error"); }
+    });
+  };
+</script>
+</body></html>
