@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sessions & History · GestureFlow</title><link rel="stylesheet" href="css/style.css"></head>
+<body>
+<!-- Core feature 3: Presentation Sessions & History (add / view / edit / delete + search + filters) -->
+<div id="content" class="hidden">
+  <div class="card">
+    <div class="toolbar">
+      <div class="search"><input id="q" placeholder="Search by presentation, audience or notes…"></div>
+      <select id="fStatus"><option value="">All statuses</option><option>Planned</option><option>Completed</option><option>Cancelled</option></select>
+      <select id="fPres"><option value="">All presentations</option></select>
+      <input type="date" id="fFrom" title="From date"><input type="date" id="fTo" title="To date">
+      <button class="btn ghost sm" id="clear">Clear</button>
+    </div>
+    <div class="count" id="count"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Date</th><th>Presentation</th><th>Audience</th><th>Duration</th><th>Status</th><th>Gestures</th><th class="adm">Presenter</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+</div>
+<script src="js/app.js"></script>
+<script>
+(async () => {
+  const me = await initPage("sessions", { title: "Sessions & History", subtitle: "Plan presentation sessions and review past ones",
+    actions: `<button class="btn" id="add">＋ Add session</button>` });
+  const isAdmin = me.role === "admin";
+  if (!isAdmin) document.querySelectorAll(".adm").forEach(e => e.remove());
+  const COLS = isAdmin ? 8 : 7;
+  const tbody = document.getElementById("rows");
+  let list = [], presentations = [];
+  try {
+    presentations = await api("/api/presentations");
+    fPres.innerHTML += presentations.map(p => `<option value="${p.id}">${esc(p.title)}${isAdmin ? " — " + esc(p.owner) : ""}</option>`).join("");
+  } catch (e) { toast(e.message, "error"); }
+
+  async function load() {
+    if (fFrom.value && fTo.value && fFrom.value > fTo.value) { toast("“From” date must be before “To” date.", "error"); return; }
+    tbody.innerHTML = loadingRow(COLS);
+    try {
+      list = await api("/api/sessions" + qs({ q: q.value, status: fStatus.value, presentation_id: fPres.value, date_from: fFrom.value, date_to: fTo.value }));
+      document.getElementById("count").textContent = `${list.length} session${list.length === 1 ? "" : "s"}`;
+      tbody.innerHTML = list.length ? list.map(s => `<tr>
+        <td class="muted" style="white-space:nowrap">${fmtDate(s.session_date)}</td>
+        <td><div class="t">${esc(s.presentation_title)}</div><div class="d">${esc(s.notes) || "—"}</div></td>
+        <td>${esc(s.audience)}</td><td>${s.duration_minutes} min</td><td>${statusTag(s.status)}</td>
+        <td>${s.gesture_count ? `${s.gesture_count} <span class="muted">· ${s.accuracy}%</span>` : "—"}</td>
+        ${isAdmin ? `<td class="muted">${esc(s.owner)}</td>` : ""}
+        <td class="actions"><button class="icon-btn" title="View details" data-view="${s.id}">👁</button>
+          <button class="icon-btn" title="Edit" data-edit="${s.id}">✎</button>
+          <button class="icon-btn del" title="Delete" data-del="${s.id}">🗑</button></td></tr>`).join("")
+        : emptyRow(COLS, q.value || fStatus.value || fPres.value || fFrom.value || fTo.value ? "No sessions match your search or filters." : "No sessions yet. Click “Add session” to plan one.");
+    } catch (e) { tbody.innerHTML = emptyRow(COLS, e.message); toast(e.message, "error"); }
+  }
+
+  function form(s = {}) {
+    const ownerId = s.user_id || me.id;
+    const mine = presentations.filter(p => p.user_id === ownerId);
+    if (!mine.length) { toast("Add a presentation first, then you can plan a session for it.", "info"); return; }
+    const ov = openModal(`<h2>${s.id ? "Edit session" : "Add session"}</h2>
+      <form id="sf" novalidate>
+        ${field("presentation_id", "Presentation *", `<select id="f-presentation_id" name="presentation_id"><option value="">Select a presentation</option>${mine.map(p => `<option value="${p.id}" ${p.id === s.presentation_id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select>`)}
+        <div class="row2">
+          ${field("session_date", "Date *", `<input id="f-session_date" name="session_date" type="date" value="${s.session_date || new Date().toISOString().slice(0, 10)}">`)}
+          ${field("duration_minutes", "Duration (minutes) *", `<input id="f-duration_minutes" name="duration_minutes" type="number" min="1" max="600" value="${s.duration_minutes || ""}">`)}
+        </div>
+        <div class="row2">
+          ${field("audience", "Audience *", `<input id="f-audience" name="audience" value="${esc(s.audience || "")}" placeholder="e.g. OS Lab V4-A">`)}
+          ${field("status", "Status *", `<select id="f-status" name="status">${options(["Planned", "Completed", "Cancelled"], s.status || "Planned")}</select>`)}
+        </div>
+        ${field("notes", "Notes", `<textarea id="f-notes" name="notes" placeholder="How did it go? (optional)">${esc(s.notes || "")}</textarea>`)}
+        <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" id="save">${s.id ? "Save changes" : "Add session"}</button></div>
+      </form>`);
+    const f = ov.querySelector("#sf");
+    const today = new Date().toISOString().slice(0, 10);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = validateForm(f, {
+        presentation_id: { required: true, label: "Presentation" },
+        session_date: { required: true, label: "Date" },
+        duration_minutes: { required: true, number: true, min: 1, max: 600, label: "Duration" },
+        audience: { required: true, minLen: 2, maxLen: 80, label: "Audience" },
+        status: { required: true, label: "Status", custom: (val, form) => val === "Completed" && form.session_date.value > today ? "A future session cannot be Completed." : "" },
+        notes: { maxLen: 500, label: "Notes" },
+      });
+      if (!v) return;
+      v.presentation_id = Number(v.presentation_id);
+      await withLoading(ov.querySelector("#save"), "Saving…", async () => {
+        try {
+          const r = await api("/api/sessions" + (s.id ? "/" + s.id : ""), { method: s.id ? "PUT" : "POST", body: v });
+          ov.remove(); toast(r.message); load();
+        } catch (err) { toast(err.message, "error"); }
+      });
+    };
+  }
+
+  async function view(id) {
+    const ov = openModal(`<h2>Session details</h2><div id="vd">${"<p class='muted'>Loading…</p>"}</div><div class="foot"><button class="btn ghost" data-close>Close</button></div>`);
+    try {
+      const s = await api("/api/sessions/" + id);
+      const row = list.find(x => x.id == id) || {};
+      const ex = s.events.filter(e => e.was_executed).length;
+      ov.querySelector("#vd").innerHTML = `
+        <p><b>${esc(row.presentation_title)}</b> · ${fmtDate(s.session_date)} · ${s.duration_minutes} min · ${statusTag(s.status)}</p>
+        <p class="muted" style="margin:6px 0 14px">${esc(s.audience)}${s.notes ? " — " + esc(s.notes) : ""}</p>
+        ${s.events.length ? `<p style="margin-bottom:8px"><b>${s.events.length}</b> gestures recognised · <b>${ex}</b> executed · <b>${s.events.length - ex}</b> ignored (low confidence)</p>
+        <div class="table-wrap" style="max-height:260px;overflow-y:auto"><table><thead><tr><th>Time</th><th>Gesture</th><th>Action</th><th>Confidence</th></tr></thead><tbody>
+        ${s.events.map(e => `<tr><td class="muted">${e.created_at.slice(11, 19)}</td><td>${esc(e.gesture_name)}</td><td>${esc(e.action)}</td>
+          <td><span class="tag ${e.was_executed ? "t-ok" : "t-bad"}">${Math.round(e.confidence * 100)}%</span></td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="empty">No gesture events recorded for this session yet.<br><span style="font-size:12px">Live gesture recognition comes in Sprint 3.</span></div>`}`;
+    } catch (e) { ov.querySelector("#vd").innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; }
+  }
+
+  document.getElementById("add").onclick = () => form();
+  tbody.onclick = async e => {
+    const vw = e.target.closest("[data-view]"), ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
+    if (vw) view(vw.dataset.view);
+    if (ed) form(list.find(s => s.id == ed.dataset.edit));
+    if (del) {
+      const s = list.find(x => x.id == del.dataset.del);
+      if (!await confirmBox("Delete session?", `The ${fmtDate(s.session_date)} session of “${s.presentation_title}” and its gesture history will be permanently deleted.`)) return;
+      try { const r = await api("/api/sessions/" + s.id, { method: "DELETE" }); toast(r.message); load(); }
+      catch (err) { toast(err.message, "error"); }
+    }
+  };
+  q.oninput = debounce(load);
+  [fStatus, fPres, fFrom, fTo].forEach(s => s.onchange = load);
+  document.getElementById("clear").onclick = () => { q.value = fStatus.value = fPres.value = fFrom.value = fTo.value = ""; load(); };
+  load();
+})();
+</script>
+</body></html>
